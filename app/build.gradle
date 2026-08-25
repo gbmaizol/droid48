@@ -13,7 +13,7 @@ android {
         }
     }
     compileSdk 34
-    ndkVersion "27.0.12077973"
+    ndkVersion "28.1.13356709"
 
     defaultConfig {
         applicationId "org.ab.x48"
@@ -42,6 +42,9 @@ android {
         }
 
         debug {
+            // Dogfood builds install alongside a Play Store Droid48 instead of
+            // colliding with it on applicationId + signature.
+            applicationIdSuffix ".agape48"
             debuggable true
             jniDebuggable true
             minifyEnabled false
