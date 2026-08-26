@@ -42,10 +42,23 @@ public class ProgListView extends ListActivity {
 
         // go to the root directory
         SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(this);
+        // Start in the app's own external files directory. Under scoped
+        // storage (Android 11+) listFiles() on shared storage returns null, so
+        // the old default of getExternalStorageDirectory() showed an empty
+        // picker and the import failed with no message at all. An app can
+        // always read its own external files dir with no permission.
         String defaultPath = "/";
-        if (Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
+        File own = AssetUtil.getSDDir(this);
+        if (own != null)
+        	defaultPath = own.getAbsolutePath();
+        else if (Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
         	defaultPath = Environment.getExternalStorageDirectory().getAbsolutePath();
+        // A "last_dir" remembered from before this fix points at a directory we
+        // can no longer list, so fall back rather than showing an empty picker.
         String last_dir = sp.getString("last_dir", defaultPath);
+        File lastDirFile = new File(last_dir);
+        if (!lastDirFile.isDirectory() || lastDirFile.listFiles() == null)
+        	last_dir = defaultPath;
         showDirectory(last_dir);
     }
 
