@@ -3,6 +3,7 @@ package org.ab.x48;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Timer;
 import java.util.TimerTask;
 
@@ -16,6 +17,7 @@ import android.content.SharedPreferences;
 import android.content.SharedPreferences.Editor;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -278,13 +280,18 @@ public class X48 extends Activity {
 	    	  saveState();
 	    	   return true;
 	       
-       	case LOAD_ID:
-       		//loadProg("/data/data/org.ab.x48/SKUNK");
-       		Intent loadFileIntent = new Intent();
-       		loadFileIntent.setClass(this, ProgListView.class);
+       	case LOAD_ID: {
+       		// The system document picker, not the in-app ProgListView. Under
+       		// scoped storage a hand-rolled picker cannot list shared storage at
+       		// all, so the old one silently showed nothing. ACTION_OPEN_DOCUMENT
+       		// needs no permission on any Android version and can reach
+       		// Downloads, Drive, or wherever the file actually is.
+       		Intent loadFileIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+       		loadFileIntent.addCategory(Intent.CATEGORY_OPENABLE);
+       		loadFileIntent.setType("*/*");
        		startActivityForResult(loadFileIntent, LOAD_ID);
-       		//flipScreen();
        		break;
+       	}
        	case SETTINGS_ID:
        		Intent settingsIntent = new Intent();
        		settingsIntent.setClass(this, Settings.class);
@@ -398,8 +405,18 @@ public class X48 extends Activity {
    				break;
    			}
    			case LOAD_ID: {
-   				final String filename = extras.getStringExtra("currentFile");
-   				if (filename != null) {
+   				// Either a path from the legacy in-app picker, or a content://
+   				// uri from the system picker, which has to be copied into a
+   				// real file first because the C loader takes a path.
+   				String filename = extras.getStringExtra("currentFile");
+   				if (filename == null && extras.getData() != null)
+   					filename = copyUriToCache(extras.getData());
+   				if (filename == null) {
+   					// Never fail silently: the old code guarded on
+   					// filename != null with no else, which is exactly why a
+   					// failed import produced no message at all.
+   					showDialog(DIALOG_PROG_KO);
+   				} else {
    					int retCode = loadProg(filename);
    					if (retCode == 1) {
    						flipScreen();
@@ -423,6 +440,32 @@ public class X48 extends Activity {
    			}
    		}
    	}
+   }
+
+   /** Copies a picked document into cache and returns its path, or null. */
+   private String copyUriToCache(Uri uri) {
+       File out = new File(getCacheDir(), "loadobj.bin");
+       InputStream in = null;
+       FileOutputStream fos = null;
+       try {
+           in = getContentResolver().openInputStream(uri);
+           if (in == null)
+               return null;
+           fos = new FileOutputStream(out);
+           byte[] buf = new byte[8192];
+           int n;
+           while ((n = in.read(buf)) > 0)
+               fos.write(buf, 0, n);
+           fos.flush();
+           Log.i("x48", "Copied " + uri + " to " + out + " (" + out.length() + " bytes)");
+           return out.getAbsolutePath();
+       } catch (Exception e) {
+           Log.e("x48", "Could not read the picked document: " + e);
+           return null;
+       } finally {
+           try { if (in != null) in.close(); } catch (IOException ignored) {}
+           try { if (fos != null) fos.close(); } catch (IOException ignored) {}
+       }
    }
 
    private void pressOnKey() {
